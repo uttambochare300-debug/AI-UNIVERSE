@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI UNIVERSE</string>
+    <string name="accessibility_service_label">AI UNIVERSE · K Screen Control</string>
+    <string name="accessibility_service_description">Lets K inside AI UNIVERSE tap, scroll, type, extract text, and automate apps on your phone when you ask. You can stop or pause anytime in one tap.</string>
+    <string name="notification_listener_label">AI UNIVERSE · K Notification Reader</string>
+</resources>

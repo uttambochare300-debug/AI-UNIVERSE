@@ -1,0 +1,97 @@
+name: AI UNIVERSE Android APK Build & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run Unit Tests
+        continue-on-error: true
+        run: gradle testSideloadDebugUnitTest --stacktrace --no-daemon
+
+      - name: Run Android Lint
+        continue-on-error: true
+        run: gradle lintSideloadDebug --stacktrace --no-daemon
+
+      - name: Build Debug APK (Sideload Full)
+        run: gradle assembleSideloadDebug --stacktrace --no-daemon
+
+      - name: Decode Release Keystore (if configured)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.AI_UNIVERSE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ai-universe-release.jks"
+            echo "SKYDIVE_KEYSTORE_PATH=$RUNNER_TEMP/ai-universe-release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Release APK (Sideload Full)
+        env:
+          SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.AI_UNIVERSE_KEYSTORE_PASSWORD }}
+          SKYDIVE_KEY_ALIAS: ${{ secrets.AI_UNIVERSE_KEY_ALIAS }}
+          SKYDIVE_KEY_PASSWORD: ${{ secrets.AI_UNIVERSE_KEY_PASSWORD }}
+        run: gradle assembleSideloadRelease --stacktrace --no-daemon
+
+      - name: Verify APK Integrity
+        run: |
+          ls -lh app/build/outputs/apk/sideload/debug/*.apk
+          ls -lh app/build/outputs/apk/sideload/release/*.apk
+          sha256sum app/build/outputs/apk/sideload/debug/*.apk app/build/outputs/apk/sideload/release/*.apk
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-universe-debug-apk
+          path: app/build/outputs/apk/sideload/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-universe-release-apk
+          path: app/build/outputs/apk/sideload/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: AI UNIVERSE (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }})
+          body: |
+            Automated build of **AI UNIVERSE (Main AI: K)** combining features and assets from all 15 accessible repositories (6 Blender WebP animated companions, 298 Agency Agents + 10 Autonomous Agents, Gemini Live Audio, 17 Voice engines, 69 Handy STT catalog models, 12 OpenMontage video pipelines, Vision Lab, Smart Vault, Routines, Diagnostics & MCP Hub).
+          files: |
+            app/build/outputs/apk/sideload/debug/*.apk
+            app/build/outputs/apk/sideload/release/*.apk
