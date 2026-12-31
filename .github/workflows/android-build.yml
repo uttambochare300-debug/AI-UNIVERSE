@@ -23,24 +23,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | head -n 1)"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" "platform-tools" "platforms;android-36" "build-tools;35.0.0"
 
-      - name: Set up Gradle 8.10.2
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
+      - name: Grant gradlew execute permission
+        run: chmod +x ./gradlew
 
       - name: Run Unit Tests
         continue-on-error: true
-        run: gradle testSideloadDebugUnitTest --stacktrace --no-daemon
+        run: ./gradlew testSideloadDebugUnitTest --no-daemon --max-workers=2
 
       - name: Run Android Lint
         continue-on-error: true
-        run: gradle lintSideloadDebug --stacktrace --no-daemon
+        run: ./gradlew lintSideloadDebug --no-daemon --max-workers=2
 
       - name: Build Debug APK (Sideload Full)
-        run: gradle assembleSideloadDebug --stacktrace --no-daemon
+        run: ./gradlew assembleSideloadDebug --no-daemon --max-workers=2
 
       - name: Decode Release Keystore (if configured)
         id: keystore
@@ -60,13 +64,16 @@ jobs:
           SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.AI_UNIVERSE_KEYSTORE_PASSWORD }}
           SKYDIVE_KEY_ALIAS: ${{ secrets.AI_UNIVERSE_KEY_ALIAS }}
           SKYDIVE_KEY_PASSWORD: ${{ secrets.AI_UNIVERSE_KEY_PASSWORD }}
-        run: gradle assembleSideloadRelease --stacktrace --no-daemon
+        run: ./gradlew assembleSideloadRelease --no-daemon --max-workers=2
 
       - name: Verify APK Integrity
         run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           ls -lh app/build/outputs/apk/sideload/debug/*.apk
           ls -lh app/build/outputs/apk/sideload/release/*.apk
           sha256sum app/build/outputs/apk/sideload/debug/*.apk app/build/outputs/apk/sideload/release/*.apk
+          "$SDK_ROOT"/build-tools/35.0.0/apksigner verify --verbose app/build/outputs/apk/sideload/debug/*.apk | head -n 8
+          "$SDK_ROOT"/build-tools/35.0.0/apksigner verify --verbose app/build/outputs/apk/sideload/release/*.apk | head -n 8
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -85,13 +92,17 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           name: AI UNIVERSE (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }})
           body: |
-            Automated build of **AI UNIVERSE (Main AI: K)** combining features and assets from all 15 accessible repositories (6 Blender WebP animated companions, 298 Agency Agents + 10 Autonomous Agents, Gemini Live Audio, 17 Voice engines, 69 Handy STT catalog models, 12 OpenMontage video pipelines, Vision Lab, Smart Vault, Routines, Diagnostics & MCP Hub).
+            Automated build of **AI UNIVERSE (Main AI: K)** combining real features and assets from 15 repositories:
+            - Cosmic Neon Purple/Cyan HUD matching your reference design
+            - 6 real animated Blender WebP companions (60 states) with lip-sync EQ
+            - 298 Agency Agents + 10 Autonomous Agents (Gemini chat & multi-agent chaining)
+            - 17 Voice Engines, 69 Handy STT Models, 12 OpenMontage Video Pipelines, 12 SFX cues
+            - Today/Routines, Kocur Vision, Smart Vault, Diagnostics, Disk/Models, MCP Hub & Theme Studio
           files: |
             app/build/outputs/apk/sideload/debug/*.apk
             app/build/outputs/apk/sideload/release/*.apk
